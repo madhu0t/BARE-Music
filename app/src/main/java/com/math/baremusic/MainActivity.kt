@@ -12,6 +12,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -328,63 +346,73 @@ class MainActivity : ComponentActivity() {
         val pl = current
         val showHighlight = playingId == pl.id
 
-        Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            containerColor = MaterialTheme.colorScheme.background
+        ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad)) {
 
-                // Playlist name (tap to switch / create / rename)
-                Surface(
-                    onClick = { showLists = true },
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.fillMaxWidth().padding(12.dp, 8.dp)
+                // ---- Header: playlist name (tap to switch / create / rename) ----
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { showLists = true }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(Modifier.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Playlist", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(pl.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "PLAYLIST", fontSize = 12.sp, letterSpacing = 1.5.sp,
+                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                pl.name, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Icon(Icons.Default.KeyboardArrowDown, "Change playlist", Modifier.size(30.dp))
                         }
-                        Text("${pl.songs.size} songs", fontSize = 14.sp)
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Change playlist", Modifier.size(36.dp))
+                        Text(
+                            songCount(pl.songs.size), fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
-                // Add buttons
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { pickFiles.launch(arrayOf("audio/*")) },
-                        modifier = Modifier.weight(1f).height(56.dp)
-                    ) {
-                        Icon(Icons.Default.Add, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add songs", fontSize = 17.sp)
+                // ---- Add buttons ----
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PillButton("Add songs", Icons.Default.Add, filled = true, modifier = Modifier.weight(1f)) {
+                        pickFiles.launch(arrayOf("audio/*"))
                     }
-                    OutlinedButton(
-                        onClick = { pickFolder.launch(null) },
-                        modifier = Modifier.weight(1f).height(56.dp)
-                    ) {
-                        Icon(PlayerIcons.Folder, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add folder", fontSize = 17.sp)
+                    PillButton("Add folder", PlayerIcons.Folder, filled = false, modifier = Modifier.weight(1f)) {
+                        pickFolder.launch(null)
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
-
-                // Song list
+                // ---- Song list ----
                 if (pl.songs.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                         Text(
                             "No songs yet.\n\nTap \"Add songs\" to pick MP3 files,\nor \"Add folder\" to add a whole folder.",
-                            textAlign = TextAlign.Center, fontSize = 18.sp,
+                            textAlign = TextAlign.Center, fontSize = 17.sp, lineHeight = 24.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 } else {
-                    val listState = rememberLazyListState()
-                    LazyColumn(Modifier.weight(1f), state = listState) {
+                    LazyColumn(
+                        Modifier.weight(1f),
+                        state = rememberLazyListState(),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         itemsIndexed(pl.songs) { i, song ->
                             SongRow(
-                                index = i,
                                 song = song,
                                 active = showHighlight && i == playingIndex,
                                 isFirst = i == 0,
@@ -402,7 +430,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             )
-                            HorizontalDivider()
                         }
                     }
                 }
@@ -414,27 +441,33 @@ class MainActivity : ComponentActivity() {
         if (showLists) {
             AlertDialog(
                 onDismissRequest = { showLists = false },
-                title = { Text("Playlists") },
+                shape = RoundedCornerShape(28.dp),
+                title = { Text("Playlists", fontWeight = FontWeight.Bold) },
                 text = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         playlists.forEach { p ->
                             val selected = p.id == pl.id
                             Row(
                                 Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
                                     .clickable { switchTo(p.id); showLists = false }
-                                    .padding(vertical = 14.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    p.name, Modifier.weight(1f), fontSize = 18.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                )
-                                Text("${p.songs.size}", fontSize = 14.sp)
-                                if (selected) Icon(Icons.Default.Check, null, Modifier.padding(start = 8.dp))
+                                Artwork(p.name, 40.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(songCount(p.songs.size), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (selected) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
                             }
-                            HorizontalDivider()
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(6.dp))
                         TextButton(onClick = { showLists = false; nameDialog = "new" }) {
                             Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("New playlist", fontSize = 16.sp)
                         }
@@ -456,11 +489,12 @@ class MainActivity : ComponentActivity() {
             var text by remember(mode) { mutableStateOf(if (mode == "rename") pl.name else "") }
             AlertDialog(
                 onDismissRequest = { nameDialog = null },
+                shape = RoundedCornerShape(28.dp),
                 title = { Text(if (mode == "new") "New playlist" else "Rename playlist") },
                 text = {
                     OutlinedTextField(
                         value = text, onValueChange = { text = it },
-                        singleLine = true, label = { Text("Name") }
+                        singleLine = true, label = { Text("Name") }, shape = RoundedCornerShape(14.dp)
                     )
                 },
                 confirmButton = {
@@ -477,6 +511,7 @@ class MainActivity : ComponentActivity() {
         if (confirmDelete) {
             AlertDialog(
                 onDismissRequest = { confirmDelete = false },
+                shape = RoundedCornerShape(28.dp),
                 title = { Text("Delete \"${pl.name}\"?") },
                 text = { Text("Only the playlist is deleted. Your music files stay on the phone.") },
                 confirmButton = { TextButton(onClick = { deleteCurrent(); confirmDelete = false }) { Text("Delete") } },
@@ -485,107 +520,271 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun songCount(n: Int) = if (n == 1) "1 song" else "$n songs"
+
+    @Composable
+    private fun PillButton(text: String, icon: ImageVector, filled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+        val cs = MaterialTheme.colorScheme
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = if (filled) Color.Transparent else cs.surfaceVariant,
+            modifier = modifier.height(50.dp)
+        ) {
+            Row(
+                Modifier.fillMaxSize().then(if (filled) Modifier.background(accentBrush()) else Modifier),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val c = if (filled) Color.White else cs.onSurface
+                Icon(icon, null, tint = c, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(text, color = c, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+
     @Composable
     private fun SongRow(
-        index: Int, song: Song, active: Boolean, isFirst: Boolean, isLast: Boolean,
+        song: Song, active: Boolean, isFirst: Boolean, isLast: Boolean,
         onPlay: () -> Unit, onUp: () -> Unit, onDown: () -> Unit, onRemove: () -> Unit
     ) {
-        val bg = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+        val cs = MaterialTheme.colorScheme
+        val bg by animateColorAsState(if (active) cs.primaryContainer else cs.surfaceVariant, label = "rowBg")
         Row(
-            Modifier.fillMaxWidth().background(bg).clickable(onClick = onPlay).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(bg)
+                .clickable(onClick = onPlay)
+                .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (active) Icon(Icons.Default.PlayArrow, null, Modifier.width(32.dp), tint = MaterialTheme.colorScheme.primary)
-            else Text("${index + 1}", Modifier.width(32.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(contentAlignment = Alignment.Center) {
+                Artwork(song.title, 46.dp)
+                if (active) {
+                    Box(
+                        Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) { Equalizer(isPlaying) }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
             Text(
-                song.title, Modifier.weight(1f), fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                song.title, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 20.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                color = if (active) cs.primary else cs.onSurface
             )
-            IconButton(onClick = onUp, enabled = !isFirst) { Icon(Icons.Default.KeyboardArrowUp, "Move up") }
-            IconButton(onClick = onDown, enabled = !isLast) { Icon(Icons.Default.KeyboardArrowDown, "Move down") }
-            IconButton(onClick = onRemove) { Icon(Icons.Default.Close, "Remove from playlist") }
+            SmallIcon(Icons.Default.KeyboardArrowUp, "Move up", enabled = !isFirst, onClick = onUp)
+            SmallIcon(Icons.Default.KeyboardArrowDown, "Move down", enabled = !isLast, onClick = onDown)
+            SmallIcon(Icons.Default.Close, "Remove from playlist", enabled = true, onClick = onRemove)
+        }
+    }
+
+    @Composable
+    private fun SmallIcon(icon: ImageVector, desc: String, enabled: Boolean, onClick: () -> Unit) {
+        val cs = MaterialTheme.colorScheme
+        Box(
+            Modifier.size(38.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon, desc, Modifier.size(24.dp),
+                tint = if (enabled) cs.onSurfaceVariant else cs.onSurfaceVariant.copy(alpha = 0.25f)
+            )
+        }
+    }
+
+    /** Colourful square "cover" made from the song name, so every song is easy to spot. */
+    @Composable
+    private fun Artwork(title: String, size: androidx.compose.ui.unit.Dp) {
+        val h = ((title.hashCode() and 0x7fffffff) % 360).toFloat()
+        val brush = Brush.linearGradient(
+            listOf(Color.hsv(h, 0.55f, 0.92f), Color.hsv((h + 45f) % 360f, 0.70f, 0.62f))
+        )
+        Box(
+            Modifier.size(size).clip(RoundedCornerShape(size * 0.26f)).background(brush),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                title.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "♪",
+                color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp
+            )
+        }
+    }
+
+    @Composable
+    private fun Equalizer(playing: Boolean) {
+        val t = rememberInfiniteTransition(label = "eq")
+        val bars = listOf(520, 380, 610).map { ms ->
+            t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(ms), RepeatMode.Reverse), label = "bar")
+        }
+        Row(Modifier.height(20.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+            bars.forEach { b ->
+                val f = if (playing) b.value else 0.35f
+                Box(Modifier.width(4.dp).fillMaxHeight(f).clip(RoundedCornerShape(2.dp)).background(Color.White))
+            }
         }
     }
 
     @Composable
     private fun PlayerBar() {
+        val cs = MaterialTheme.colorScheme
         var pos by remember { mutableStateOf(0L) }
         var dur by remember { mutableStateOf(0L) }
-        var dragging by remember { mutableStateOf<Float?>(null) }
+        var dragFrac by remember { mutableStateOf<Float?>(null) }
         LaunchedEffect(Unit) {
             while (true) {
                 val c = controller
                 pos = c?.currentPosition ?: 0L
                 dur = c?.duration?.takeIf { it > 0 } ?: 0L
-                delay(400)
+                delay(250)
             }
         }
-        Surface(tonalElevation = 4.dp, shadowElevation = 8.dp) {
-            Column(Modifier.fillMaxWidth().padding(16.dp, 10.dp)) {
-                Text(
-                    nowTitle.ifEmpty { "Tap a song to play" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Slider(
-                    value = (dragging ?: pos.toFloat()).coerceIn(0f, maxOf(dur.toFloat(), 1f)),
-                    onValueChange = { dragging = it },
-                    onValueChangeFinished = {
-                        dragging?.let { controller?.seekTo(it.toLong()) }
-                        dragging = null
-                    },
-                    valueRange = 0f..maxOf(dur.toFloat(), 1f),
-                    enabled = dur > 0
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    Text(fmt(dragging?.toLong() ?: pos), fontSize = 12.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(fmt(dur), fontSize = 12.sp)
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RepeatButton()
-                    BigIcon(PlayerIcons.Prev, "Previous", 56) { controller?.seekToPrevious() }
-                    FilledIconButton(onClick = { playPause() }, modifier = Modifier.size(76.dp), shape = CircleShape) {
-                        Icon(
-                            if (isPlaying) PlayerIcons.Pause else Icons.Default.PlayArrow,
-                            if (isPlaying) "Pause" else "Play", Modifier.size(44.dp)
+        val frac = dragFrac ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        val playingList = playlists.firstOrNull { it.id == playingId }?.name
+
+        Surface(
+            color = cs.surfaceVariant,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shadowElevation = 12.dp
+        ) {
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Artwork(nowTitle.ifEmpty { "♪" }, 54.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            nowTitle.ifEmpty { "Nothing playing" }, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (nowTitle.isEmpty()) "Tap a song to start" else (playingList ?: ""),
+                            fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    BigIcon(PlayerIcons.Next, "Next", 56) { controller?.seekToNextMediaItem() }
-                    Spacer(Modifier.width(56.dp)) // keeps play button centred
                 }
+                Spacer(Modifier.height(10.dp))
+                SeekBar(
+                    fraction = frac,
+                    enabled = dur > 0,
+                    onChange = { dragFrac = it },
+                    onFinish = {
+                        dragFrac?.let { f -> controller?.seekTo((f * dur).toLong()) }
+                        dragFrac = null
+                    }
+                )
+                Row(Modifier.fillMaxWidth()) {
+                    Text(fmt(dragFrac?.let { (it * dur).toLong() } ?: pos), fontSize = 12.sp, color = cs.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    Text(fmt(dur), fontSize = 12.sp, color = cs.onSurfaceVariant)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BigIcon(PlayerIcons.Prev, "Previous") { controller?.seekToPrevious() }
+                    Spacer(Modifier.width(22.dp))
+                    Box(
+                        Modifier.size(74.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(accentBrush())
+                            .clickable { playPause() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (isPlaying) PlayerIcons.Pause else Icons.Default.PlayArrow,
+                            if (isPlaying) "Pause" else "Play", Modifier.size(42.dp), tint = Color.White
+                        )
+                    }
+                    Spacer(Modifier.width(22.dp))
+                    BigIcon(PlayerIcons.Next, "Next") { controller?.seekToNextMediaItem() }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { RepeatButton() }
             }
+        }
+    }
+
+    @Composable
+    private fun SeekBar(fraction: Float, enabled: Boolean, onChange: (Float) -> Unit, onFinish: () -> Unit) {
+        val cs = MaterialTheme.colorScheme
+        val change by rememberUpdatedState(onChange)
+        val finish by rememberUpdatedState(onFinish)
+        val en by rememberUpdatedState(enabled)
+        var dragging by remember { mutableStateOf(false) }
+        var current by remember { mutableStateOf(0f) }
+        val brush = accentBrush()
+        val track = cs.onSurfaceVariant.copy(alpha = 0.22f)
+        val thumb = cs.primary
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { o ->
+                        if (en) { change((o.x / size.width).coerceIn(0f, 1f)); finish() }
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { o ->
+                            if (en) { dragging = true; current = (o.x / size.width).coerceIn(0f, 1f); change(current) }
+                        },
+                        onDragEnd = { if (dragging) { dragging = false; finish() } },
+                        onDragCancel = { if (dragging) { dragging = false; finish() } },
+                        onHorizontalDrag = { c, dx ->
+                            if (dragging) {
+                                c.consume()
+                                current = (current + dx / size.width).coerceIn(0f, 1f)
+                                change(current)
+                            }
+                        }
+                    )
+                }
+        ) {
+            val y = size.height / 2
+            val h = (if (dragging) 6.dp else 4.dp).toPx()
+            val x = size.width * fraction
+            drawRoundRect(track, Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
+            if (x > 0f) drawRoundRect(brush, Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
+            drawCircle(thumb, radius = (if (dragging) 9.dp else 6.dp).toPx(), center = Offset(x, y))
         }
     }
 
     @Composable
     private fun RepeatButton() {
+        val cs = MaterialTheme.colorScheme
         val on = repeatMode != Player.REPEAT_MODE_OFF
         val label = when (repeatMode) {
-            Player.REPEAT_MODE_ALL -> "All"
-            Player.REPEAT_MODE_ONE -> "One"
-            else -> "Off"
+            Player.REPEAT_MODE_ALL -> "Repeat all"
+            Player.REPEAT_MODE_ONE -> "Repeat one"
+            else -> "Repeat off"
         }
-        val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-        Column(
-            Modifier.width(56.dp).clickable { cycleRepeat() }.padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                if (repeatMode == Player.REPEAT_MODE_ONE) PlayerIcons.RepeatOne else PlayerIcons.Repeat,
-                "Repeat: $label", Modifier.size(30.dp), tint = tint
-            )
-            Text("Repeat\n$label", fontSize = 11.sp, color = tint, textAlign = TextAlign.Center, lineHeight = 12.sp)
+        val bg by animateColorAsState(if (on) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.12f), label = "repBg")
+        val fg = if (on) cs.onPrimary else cs.onSurfaceVariant
+        Surface(onClick = { cycleRepeat() }, shape = CircleShape, color = bg) {
+            Row(
+                Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    if (repeatMode == Player.REPEAT_MODE_ONE) PlayerIcons.RepeatOne else PlayerIcons.Repeat,
+                    null, Modifier.size(20.dp), tint = fg
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 
     @Composable
-    private fun BigIcon(icon: ImageVector, desc: String, size: Int, onClick: () -> Unit) {
-        IconButton(onClick = onClick, modifier = Modifier.size(size.dp)) {
-            Icon(icon, desc, Modifier.size((size * 0.7f).dp))
+    private fun BigIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
+        Box(
+            Modifier.size(56.dp).clip(CircleShape).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, desc, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
     }
 
@@ -595,15 +794,39 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val Accent1 = Color(0xFFFF3D68)
+private val Accent2 = Color(0xFFFF8A3D)
+
+@Composable
+private fun accentBrush() = Brush.linearGradient(listOf(Accent1, Accent2))
+
+private val LightScheme = lightColorScheme(
+    primary = Color(0xFFE8325A),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFE1E8),
+    onPrimaryContainer = Color(0xFF3F0014),
+    background = Color(0xFFF6F6F9),
+    onBackground = Color(0xFF15151A),
+    surface = Color(0xFFF6F6F9),
+    onSurface = Color(0xFF15151A),
+    surfaceVariant = Color(0xFFFFFFFF),
+    onSurfaceVariant = Color(0xFF6C6C78),
+)
+
+private val DarkScheme = darkColorScheme(
+    primary = Color(0xFFFF4D74),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF3B1520),
+    onPrimaryContainer = Color(0xFFFFD9E1),
+    background = Color(0xFF0D0D11),
+    onBackground = Color(0xFFF2F2F6),
+    surface = Color(0xFF0D0D11),
+    onSurface = Color(0xFFF2F2F6),
+    surfaceVariant = Color(0xFF1C1C23),
+    onSurfaceVariant = Color(0xFFA3A3AF),
+)
+
 @Composable
 private fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val ctx = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) DarkScheme else LightScheme, content = content)
 }
