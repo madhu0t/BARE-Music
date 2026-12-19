@@ -105,7 +105,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         store = Store(this)
         playlists = store.loadPlaylists()
@@ -376,6 +379,7 @@ class MainActivity : ComponentActivity() {
         val pl = current
         val showHighlight = playingId == pl.id
 
+        val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         LaunchedEffect(infoMsg) {
             infoMsg?.let {
                 snackbar.currentSnackbarData?.dismiss()
@@ -385,10 +389,23 @@ class MainActivity : ComponentActivity() {
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.statusBars
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { pad ->
           Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(pad)) {
+
+                // ---- Full-width Baare banner (runs up behind the status bar, like the player at the bottom) ----
+                Image(
+                    painter = painterResource(R.drawable.baare_banner),
+                    contentDescription = "Baare Adda",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(topInset + 132.dp)
+                        .shadow(16.dp, RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                        .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                )
+                Spacer(Modifier.height(6.dp))
 
                 // ---- Header: playlist name (tap to switch / create / rename) ----
                 Row(
@@ -420,17 +437,6 @@ class MainActivity : ComponentActivity() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Image(
-                        painter = painterResource(R.drawable.baare_banner),
-                        contentDescription = "Baare Adda",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .width(132.dp)
-                            .height(60.dp)
-                            .shadow(6.dp, RoundedCornerShape(16.dp))
-                            .clip(RoundedCornerShape(16.dp))
-                    )
                 }
 
                 // ---- Add buttons ----
@@ -490,7 +496,7 @@ class MainActivity : ComponentActivity() {
             // Messages appear at the top, never over the player controls
             SnackbarHost(
                 snackbar,
-                Modifier.align(Alignment.TopCenter).padding(top = pad.calculateTopPadding() + 4.dp)
+                Modifier.align(Alignment.TopCenter).padding(top = topInset + 4.dp)
             ) { data ->
                 Snackbar(data, shape = RoundedCornerShape(16.dp))
             }
