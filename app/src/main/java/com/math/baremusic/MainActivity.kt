@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
             c.repeatMode = repeatMode
             if (c.mediaItemCount == 0) setPlaying(-1L)
             controller = c
+            syncQueue()
             syncFrom(c)
         }, ContextCompat.getMainExecutor(this))
     }
@@ -156,6 +157,41 @@ class MainActivity : ComponentActivity() {
         val id = current.id
         playlists = playlists.map { if (it.id == id) it.copy(songs = transform(it.songs)) else it }
         store.savePlaylists(playlists)
+        syncQueue()
+    }
+
+    /**
+     * Makes the player's queue match the playing playlist exactly, without interrupting
+     * the song that is playing. Runs after every edit and whenever the app reconnects to
+     * the player (edits made while the file picker was open used to be lost).
+     */
+    private fun syncQueue() {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return
+        val songs = playlists.firstOrNull { it.id == playingId }?.songs ?: return
+        val target = songs.map { it.uri }
+        val now = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        if (now == target) return
+
+        if (target.isEmpty()) {
+            c.stop(); c.clearMediaItems(); setPlaying(-1L); return
+        }
+        val cur = c.currentMediaItemIndex
+        val curId = c.getMediaItemAt(cur).mediaId
+        // where does the playing song sit in the edited list? (nearest match if added twice)
+        val k = target.indices.filter { target[it] == curId }.minByOrNull { kotlin.math.abs(it - cur) }
+        if (k == null) {
+            // the playing song was removed: continue from the song now in its place
+            val wasPlaying = c.playWhenReady
+            c.setMediaItems(songs.map(::toItem), cur.coerceAtMost(songs.lastIndex), 0L)
+            c.prepare()
+            c.playWhenReady = wasPlaying
+            return
+        }
+        if (cur + 1 < c.mediaItemCount) c.removeMediaItems(cur + 1, c.mediaItemCount)
+        if (cur > 0) c.removeMediaItems(0, cur)
+        if (k > 0) c.addMediaItems(0, songs.subList(0, k).map(::toItem))
+        if (k < songs.lastIndex) c.addMediaItems(songs.subList(k + 1, songs.size).map(::toItem))
     }
 
     private fun toItem(s: Song): MediaItem = MediaItem.Builder()
@@ -167,9 +203,7 @@ class MainActivity : ComponentActivity() {
 
     private fun appendSongs(songs: List<Song>) {
         if (songs.isEmpty()) return
-        val wasPlayingHere = currentIsPlaying
         updateCurrent { it + songs }
-        if (wasPlayingHere) controller?.addMediaItems(songs.map(::toItem))
         toast(if (songs.size == 1) "Added 1 song" else "Added ${songs.size} songs")
     }
 
@@ -236,24 +270,18 @@ class MainActivity : ComponentActivity() {
         val j = i + dir
         val size = current.songs.size
         if (j < 0 || j >= size) return
-        val wasPlayingHere = currentIsPlaying
         updateCurrent { list -> list.toMutableList().also { val t = it[i]; it[i] = it[j]; it[j] = t } }
-        if (wasPlayingHere) controller?.moveMediaItem(i, j)
     }
 
     private fun removeAt(i: Int): Song? {
         val song = current.songs.getOrNull(i) ?: return null
-        val wasPlayingHere = currentIsPlaying
         updateCurrent { list -> list.toMutableList().also { it.removeAt(i) } }
-        if (wasPlayingHere) controller?.removeMediaItem(i)
         return song
     }
 
     private fun insertAt(i: Int, song: Song) {
-        val wasPlayingHere = currentIsPlaying
         val at = i.coerceIn(0, current.songs.size)
         updateCurrent { list -> list.toMutableList().also { it.add(at, song) } }
-        if (wasPlayingHere) controller?.addMediaItem(at, toItem(song))
     }
 
     // ---------- playback ----------
