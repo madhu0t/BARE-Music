@@ -13,6 +13,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.SystemBarStyle
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -98,7 +102,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         store = Store(this)
         playlists = store.loadPlaylists()
         if (playlists.isEmpty()) {
@@ -376,7 +381,8 @@ class MainActivity : ComponentActivity() {
 
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.statusBars
         ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad)) {
 
@@ -589,10 +595,10 @@ class MainActivity : ComponentActivity() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Artwork(song.title, 46.dp)
+                Artwork(song.title, 46.dp, showLetter = !active)
                 if (active) {
                     Box(
-                        Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.35f)),
+                        Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.25f)),
                         contentAlignment = Alignment.Center
                     ) { Equalizer(isPlaying) }
                 }
@@ -626,8 +632,8 @@ class MainActivity : ComponentActivity() {
 
     /** Colourful square "cover" made from the song name, so every song is easy to spot. */
     @Composable
-    private fun Artwork(title: String, size: androidx.compose.ui.unit.Dp) {
-        val h = ((title.hashCode() and 0x7fffffff) % 360).toFloat()
+    private fun Artwork(title: String, size: androidx.compose.ui.unit.Dp, showLetter: Boolean = true) {
+        val h = hueOf(title)
         val brush = Brush.linearGradient(
             listOf(Color.hsv(h, 0.55f, 0.92f), Color.hsv((h + 45f) % 360f, 0.70f, 0.62f))
         )
@@ -635,7 +641,7 @@ class MainActivity : ComponentActivity() {
             Modifier.size(size).clip(RoundedCornerShape(size * 0.26f)).background(brush),
             contentAlignment = Alignment.Center
         ) {
-            Text(
+            if (showLetter) Text(
                 title.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "♪",
                 color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp
             )
@@ -656,12 +662,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun hueOf(title: String) = ((title.hashCode() and 0x7fffffff) % 360).toFloat()
+
     @Composable
     private fun PlayerBar() {
-        val cs = MaterialTheme.colorScheme
         var pos by remember { mutableStateOf(0L) }
         var dur by remember { mutableStateOf(0L) }
         var dragFrac by remember { mutableStateOf<Float?>(null) }
+        var expanded by rememberSaveable { mutableStateOf(true) }
         LaunchedEffect(Unit) {
             while (true) {
                 val c = controller
@@ -672,79 +680,148 @@ class MainActivity : ComponentActivity() {
         }
         val frac = dragFrac ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
         val playingList = playlists.firstOrNull { it.id == playingId }?.name
+        val hasSong = nowTitle.isNotEmpty()
 
-        Surface(
-            color = cs.surfaceVariant,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            shadowElevation = 12.dp
+        // Panel colour comes from the playing song's cover, so it always stands apart from the list.
+        val h = hueOf(nowTitle)
+        val top by animateColorAsState(if (hasSong) Color.hsv(h, 0.55f, 0.40f) else Color(0xFF26262E), label = "pTop")
+        val bottom by animateColorAsState(if (hasSong) Color.hsv((h + 40f) % 360f, 0.60f, 0.18f) else Color(0xFF121216), label = "pBot")
+        val onPanel = Color.White
+        val onPanelDim = Color.White.copy(alpha = 0.68f)
+
+        var dragY by remember { mutableStateOf(0f) }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .shadow(24.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(Brush.verticalGradient(listOf(top, bottom)))
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { dragY = 0f },
+                        onDragEnd = {
+                            if (dragY > 40f) expanded = false
+                            if (dragY < -40f) expanded = true
+                        },
+                        onVerticalDrag = { c, dy -> c.consume(); dragY += dy }
+                    )
+                }
+                .navigationBarsPadding()
+                .animateContentSize()
         ) {
-            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(nowTitle.ifEmpty { "♪" }, 54.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            nowTitle.ifEmpty { "Nothing playing" }, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            if (nowTitle.isEmpty()) "Tap a song to start" else (playingList ?: ""),
-                            fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
+            // Grab handle: tap or swipe to lower / raise the player
+            Box(
+                Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(top = 10.dp, bottom = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.width(44.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)))
+            }
+
+            if (expanded) {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Artwork(nowTitle.ifEmpty { "♪" }, 58.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (hasSong) nowTitle else "Nothing playing", fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                                color = onPanel, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                if (hasSong) (playingList ?: "") else "Tap a song to start",
+                                fontSize = 14.sp, color = onPanelDim, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f))
+                                .clickable { expanded = false },
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Default.KeyboardArrowDown, "Lower player", tint = onPanel, modifier = Modifier.size(26.dp)) }
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                SeekBar(
-                    fraction = frac,
-                    enabled = dur > 0,
-                    onChange = { dragFrac = it },
-                    onFinish = {
-                        dragFrac?.let { f -> controller?.seekTo((f * dur).toLong()) }
-                        dragFrac = null
+                    Spacer(Modifier.height(12.dp))
+                    SeekBar(
+                        fraction = frac,
+                        enabled = dur > 0,
+                        onChange = { dragFrac = it },
+                        onFinish = {
+                            dragFrac?.let { f -> controller?.seekTo((f * dur).toLong()) }
+                            dragFrac = null
+                        }
+                    )
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(fmt(dragFrac?.let { (it * dur).toLong() } ?: pos), fontSize = 12.sp, color = onPanelDim)
+                        Spacer(Modifier.weight(1f))
+                        Text(fmt(dur), fontSize = 12.sp, color = onPanelDim)
                     }
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    Text(fmt(dragFrac?.let { (it * dur).toLong() } ?: pos), fontSize = 12.sp, color = cs.onSurfaceVariant)
-                    Spacer(Modifier.weight(1f))
-                    Text(fmt(dur), fontSize = 12.sp, color = cs.onSurfaceVariant)
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BigIcon(PlayerIcons.Prev, "Previous") { controller?.seekToPrevious() }
+                        Spacer(Modifier.width(24.dp))
+                        PlayButton(76.dp, bottom)
+                        Spacer(Modifier.width(24.dp))
+                        BigIcon(PlayerIcons.Next, "Next") { controller?.seekToNextMediaItem() }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { RepeatButton() }
                 }
+            } else {
+                // Lowered "mini player"
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.Center,
+                    Modifier.fillMaxWidth().clickable { expanded = true }
+                        .padding(start = 14.dp, end = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BigIcon(PlayerIcons.Prev, "Previous") { controller?.seekToPrevious() }
-                    Spacer(Modifier.width(22.dp))
-                    Box(
-                        Modifier.size(74.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(accentBrush())
-                            .clickable { playPause() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            if (isPlaying) PlayerIcons.Pause else Icons.Default.PlayArrow,
-                            if (isPlaying) "Pause" else "Play", Modifier.size(42.dp), tint = Color.White
+                    Artwork(nowTitle.ifEmpty { "♪" }, 46.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (hasSong) nowTitle else "Nothing playing", fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            color = onPanel, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (hasSong) "${fmt(pos)} / ${fmt(dur)}" else "Tap a song to start",
+                            fontSize = 13.sp, color = onPanelDim, maxLines = 1
                         )
                     }
-                    Spacer(Modifier.width(22.dp))
-                    BigIcon(PlayerIcons.Next, "Next") { controller?.seekToNextMediaItem() }
+                    PlayButton(50.dp, bottom)
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).clickable { controller?.seekToNextMediaItem() },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(PlayerIcons.Next, "Next", Modifier.size(28.dp), tint = onPanel) }
                 }
-                Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { RepeatButton() }
+                // thin progress line
+                Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.18f))) {
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
+                }
             }
         }
     }
 
     @Composable
+    private fun PlayButton(size: androidx.compose.ui.unit.Dp, iconColor: Color) {
+        Box(
+            Modifier.size(size).shadow(8.dp, CircleShape).clip(CircleShape).background(Color.White)
+                .clickable { playPause() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (isPlaying) PlayerIcons.Pause else Icons.Default.PlayArrow,
+                if (isPlaying) "Pause" else "Play", Modifier.size(size * 0.56f), tint = iconColor
+            )
+        }
+    }
+
+    @Composable
     private fun SeekBar(fraction: Float, enabled: Boolean, onChange: (Float) -> Unit, onFinish: () -> Unit) {
-        val cs = MaterialTheme.colorScheme
         val change by rememberUpdatedState(onChange)
         val finish by rememberUpdatedState(onFinish)
         val en by rememberUpdatedState(enabled)
         var dragging by remember { mutableStateOf(false) }
         var current by remember { mutableStateOf(0f) }
-        val brush = accentBrush()
-        val track = cs.onSurfaceVariant.copy(alpha = 0.22f)
-        val thumb = cs.primary
+        val track = Color.White.copy(alpha = 0.25f)
         Canvas(
             Modifier
                 .fillMaxWidth()
@@ -775,22 +852,21 @@ class MainActivity : ComponentActivity() {
             val h = (if (dragging) 6.dp else 4.dp).toPx()
             val x = size.width * fraction
             drawRoundRect(track, Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
-            if (x > 0f) drawRoundRect(brush, Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
-            drawCircle(thumb, radius = (if (dragging) 9.dp else 6.dp).toPx(), center = Offset(x, y))
+            if (x > 0f) drawRoundRect(Color.White, Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
+            drawCircle(Color.White, radius = (if (dragging) 9.dp else 6.dp).toPx(), center = Offset(x, y))
         }
     }
 
     @Composable
     private fun RepeatButton() {
-        val cs = MaterialTheme.colorScheme
         val on = repeatMode != Player.REPEAT_MODE_OFF
         val label = when (repeatMode) {
             Player.REPEAT_MODE_ALL -> "Repeat all"
             Player.REPEAT_MODE_ONE -> "Repeat one"
             else -> "Repeat off"
         }
-        val bg by animateColorAsState(if (on) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.12f), label = "repBg")
-        val fg = if (on) cs.onPrimary else cs.onSurfaceVariant
+        val bg by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = 0.14f), label = "repBg")
+        val fg = if (on) Accent1 else Color.White.copy(alpha = 0.85f)
         Surface(onClick = { cycleRepeat() }, shape = CircleShape, color = bg) {
             Row(
                 Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
@@ -812,7 +888,7 @@ class MainActivity : ComponentActivity() {
             Modifier.size(56.dp).clip(CircleShape).clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, desc, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.onSurface)
+            Icon(icon, desc, Modifier.size(38.dp), tint = Color.White)
         }
     }
 
