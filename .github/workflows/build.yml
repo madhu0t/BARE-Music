@@ -2,7 +2,11 @@ name: Build APK
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -24,3 +28,11 @@ jobs:
         with:
           name: BareMusic-APK
           path: BareMusic.apk
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Bare Music (build ${{ github.run_number }})
+          body: Download BareMusic.apk below and open it on your Android phone to install.
+          files: BareMusic.apk
+          make_latest: true
