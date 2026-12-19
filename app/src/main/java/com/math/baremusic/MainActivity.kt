@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -323,13 +326,6 @@ class MainActivity : ComponentActivity() {
         repeatMode = next
         store.repeatMode = next
         controller?.repeatMode = next
-        toast(
-            when (next) {
-                Player.REPEAT_MODE_ALL -> "Repeat whole playlist"
-                Player.REPEAT_MODE_ONE -> "Repeat this song"
-                else -> "Repeat off"
-            }
-        )
     }
 
     // ---------- playlists ----------
@@ -365,7 +361,8 @@ class MainActivity : ComponentActivity() {
         store.currentId = id
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private var infoMsg by mutableStateOf<Pair<Long, String>?>(null)
+    private fun toast(msg: String) { infoMsg = System.nanoTime() to msg }
 
     // ---------- UI ----------
 
@@ -379,24 +376,33 @@ class MainActivity : ComponentActivity() {
         val pl = current
         val showHighlight = playingId == pl.id
 
+        LaunchedEffect(infoMsg) {
+            infoMsg?.let {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(it.second, duration = SnackbarDuration.Short)
+            }
+        }
+
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.statusBars
         ) { pad ->
+          Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(pad)) {
 
                 // ---- Header: playlist name (tap to switch / create / rename) ----
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { showLists = true }
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                        .padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { showLists = true }
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                    ) {
                         Text(
                             "PLAYLIST", fontSize = 12.sp, letterSpacing = 1.5.sp,
                             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary
@@ -414,6 +420,17 @@ class MainActivity : ComponentActivity() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
+                    Image(
+                        painter = painterResource(R.drawable.baare_banner),
+                        contentDescription = "Baare Adda",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(132.dp)
+                            .height(60.dp)
+                            .shadow(6.dp, RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                    )
                 }
 
                 // ---- Add buttons ----
@@ -470,6 +487,14 @@ class MainActivity : ComponentActivity() {
 
                 PlayerBar()
             }
+            // Messages appear at the top, never over the player controls
+            SnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.TopCenter).padding(top = pad.calculateTopPadding() + 4.dp)
+            ) { data ->
+                Snackbar(data, shape = RoundedCornerShape(16.dp))
+            }
+          }
         }
 
         if (showLists) {
